@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14122b">
+<title>Sintonia — jogo para 2 celulares</title>
+<style>
+  :root{
+    --bg:#14122b; --panel:#211e45; --line:#3a356e; --text:#f6f2e7; --muted:#aaa5d0;
+    --accent:#ffc857; --red:#ff3b4e; --teal:#3ec9c0; --coral:#ff8a65;
+    --p4:#4aa8ff; --p3:#ff8a3d; --p2:#ffd23f; --dial:#f3ead3;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
+  html,body{width:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+  body{
+    position:fixed;inset:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  #app{
+    height:100%;max-width:520px;margin:0 auto;overflow-y:auto;overscroll-behavior:contain;
+    padding:max(12px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom));
+    display:flex;flex-direction:column;
+  }
+  .screen{flex:1;display:flex;flex-direction:column;gap:12px}
+  .center{justify-content:center;text-align:center}
+  h1{font-size:3rem;letter-spacing:-.04em;color:var(--accent);line-height:1}
+  p.sub{color:var(--muted);line-height:1.4}
+  button,input{font:inherit;border-radius:14px;border:0;min-height:50px;width:100%}
+  button{background:var(--accent);color:#231a05;font-weight:800;cursor:pointer;padding:10px 16px}
+  button.ghost{background:transparent;color:var(--text);border:2px solid var(--line);font-weight:600}
+  button.small{width:auto;min-height:34px;padding:4px 12px;font-size:.85rem;border-radius:10px}
+  button:disabled{opacity:.45;cursor:default}
+  input{background:var(--panel);color:var(--text);padding:10px 14px;border:2px solid var(--line);user-select:text}
+  input:focus-visible,button:focus-visible,#dial:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+  #codeInput{text-align:center;text-transform:uppercase;letter-spacing:.5em;font-size:1.6rem;font-weight:800}
+  .or{color:var(--muted);font-size:.9rem}
+  .error{color:var(--coral);min-height:1.3em;font-size:.92rem}
+  .bigcode{font-size:4rem;font-weight:900;letter-spacing:.18em;color:var(--accent);user-select:text}
+
+  header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .chip{background:var(--panel);border-radius:10px;padding:5px 10px;font-size:.82rem;color:var(--muted);white-space:nowrap}
+  .chip b{color:var(--text);font-size:1rem}
+  .banner{background:#5b2432;border-radius:10px;padding:7px 10px;font-size:.85rem;text-align:center}
+  .role{text-align:center}
+  .role strong{display:block;font-size:1.25rem}
+  .role span{color:var(--muted);font-size:.9rem}
+
+  .dialwrap{width:100%;display:flex;justify-content:center}
+  #dial{
+    display:block;width:100%;max-height:48vh;height:auto;aspect-ratio:400/232;
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  }
+  #dial.draggable{cursor:grab}
+  .curtain{transform-box:view-box;transform-origin:200px 205px;transform:rotate(0deg)}
+  /* a transição só existe ao ABRIR: ao fechar para a próxima rodada é instantâneo */
+  #dial.open .curtain{transition:transform 1.1s cubic-bezier(.65,0,.25,1)}
+  #dial.open .curtain.left{transform:rotate(-90deg)}
+  #dial.open .curtain.right{transform:rotate(90deg)}
+  .zlabel{font-size:15px;font-weight:900;fill:#1d1936;text-anchor:middle;dominant-baseline:middle}
+
+  .spectrum{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .pole{border-radius:14px;padding:10px;font-weight:800;color:#111026;line-height:1.2;min-height:62px;display:flex;flex-direction:column;justify-content:center}
+  .pole small{font-weight:900;opacity:.6;font-size:.8rem}
+  .pole.l{background:var(--teal);text-align:left}
+  .pole.r{background:var(--coral);text-align:right}
+
+  .cluebox{background:var(--panel);border-radius:14px;padding:10px 12px;text-align:center;overflow-wrap:anywhere}
+  .cluebox small{color:var(--muted);display:block}
+  .cluebox b{font-size:1.3rem}
+  .actions{margin-top:auto;display:flex;flex-direction:column;gap:8px}
+  .result{text-align:center}
+  .result b{font-size:2rem;color:var(--accent);display:block}
+  .pop{animation:pop .5s .8s both}
+  @keyframes pop{from{opacity:0;transform:scale(.6)}70%{transform:scale(1.08)}to{opacity:1;transform:scale(1)}}
+  @media (max-height:620px){ .screen{gap:7px} h1{font-size:2.2rem} button,input{min-height:44px} .pole{min-height:48px;padding:6px 10px} #dial{max-height:30vh} .actions{gap:6px} }
+  @media (max-width:360px){ header{gap:4px} .chip{padding:4px 6px;font-size:.72rem} .chip b{font-size:.88rem} button.small{padding:4px 8px} }
+  @media (prefers-reduced-motion:reduce){ #dial.open .curtain{transition:none} .pop{animation:none} }
+</style>
+</head>
+<body>
+<main id="app">
+
+  <!-- LOBBY -->
+  <section id="lobby" class="screen center">
+    <h1>Sintonia</h1>
+    <p class="sub">Um dá a dica, o outro acerta a posição.<br>Jogo cooperativo para 2 celulares.</p>
+    <button id="createBtn" disabled>Criar sala</button>
+    <div class="or">ou entre com um código</div>
+    <input id="codeInput" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Código da sala">
+    <button id="joinBtn" class="ghost" disabled>Entrar na sala</button>
+    <div id="lobbyError" class="error" role="alert">Carregando…</div>
+  </section>
+
+  <!-- ESPERA -->
+  <section id="waiting" class="screen center" hidden>
+    <p class="sub">Código da sala</p>
+    <div id="waitCode" class="bigcode"></div>
+    <p class="sub">No outro celular, abra este mesmo endereço,<br>digite o código e toque em “Entrar na sala”.</p>
+    <p class="sub">⏳ Aguardando o segundo jogador…</p>
+    <button id="cancelBtn" class="ghost">Cancelar</button>
+  </section>
+
+  <!-- JOGO -->
+  <section id="game" class="screen" hidden>
+    <header>
+      <div class="chip">Sala <b id="roomLabel"></b></div>
+      <div class="chip">Rodada <b id="roundLabel"></b></div>
+      <div class="chip">Placar <b id="scoreLabel"></b></div>
+      <button id="leaveBtn" class="ghost small">Sair</button>
+    </header>
+    <div id="banner" class="banner" hidden></div>
+    <div class="role"><strong id="roleTitle"></strong><span id="roleHint"></span></div>
+
+    <div class="dialwrap">
+      <svg id="dial" viewBox="0 0 400 232" aria-label="Roleta">
+        <defs><clipPath id="half"><path d="M10 205 A190 190 0 0 1 390 205 Z"/></clipPath></defs>
+        <path d="M10 205 A190 190 0 0 1 390 205 Z" fill="var(--dial)"/>
+        <g id="zones"></g>
+        <g clip-path="url(#half)">
+          <path class="curtain left"  d="M200 205 L8 205 A192 192 0 0 1 200 13 Z" fill="#4b45a0"/>
+          <path class="curtain right" d="M200 205 L200 13 A192 192 0 0 1 392 205 Z" fill="#423c91"/>
+        </g>
+        <g id="ticks" stroke="#8c86c4" stroke-width="2" opacity=".7"></g>
+        <path d="M10 205 A190 190 0 0 1 390 205 Z" fill="none" stroke="var(--line)" stroke-width="6"/>
+        <g id="needle">
+          <line x1="200" y1="205" x2="30" y2="205" stroke="var(--red)" stroke-width="7" stroke-linecap="round"/>
+          <circle cx="42" cy="205" r="13" fill="var(--red)" stroke="#fff" stroke-width="3"/>
+        </g>
+        <circle cx="200" cy="205" r="24" fill="var(--red)" stroke="#fff" stroke-width="4"/>
+      </svg>
+    </div>
+
+    <div class="spectrum">
+      <div class="pole l"><small>◀ ESQUERDA</small><span id="leftLabel"></span></div>
+      <div class="pole r"><small>DIREITA ▶</small><span id="rightLabel"></span></div>
+    </div>
+
+    <div id="clueBox" class="cluebox"><small>Dica</small><b id="clueText"></b></div>
+    <div id="result" class="result" aria-live="polite" hidden><b id="resultPoints"></b><span id="resultText"></span></div>
+
+    <div class="actions">
+      <form id="clueForm" class="actions">
+        <input id="clueInput" maxlength="60" placeholder="Escreva sua dica…" autocomplete="off" enterkeyhint="send" aria-label="Dica">
+        <button type="submit">Enviar dica</button>
+        <button type="button" id="spokenBtn" class="ghost">🗣️ Já falei a dica ao vivo</button>
+        <button type="button" id="skipBtn" class="ghost small" style="align-self:center">Trocar tema</button>
+      </form>
+      <button id="confirmBtn">Confirmar Palpite</button>
+      <button id="nextBtn">Próxima Rodada ➜</button>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+const firebaseConfig = {
+  apiKey: "AIzaSyC1c1eQU3ieK6Hbq0dGnHyABF4_eMlsiAc",
+  authDomain: "sintonia-65997.firebaseapp.com",
+  databaseURL: "https://sintonia-65997-default-rtdb.firebaseio.com",
+  projectId: "sintonia-65997",
+  storageBucket: "sintonia-65997.firebasestorage.app",
+  messagingSenderId: "709139216947",
+  appId: "1:709139216947:web:7f339742da849b02b14146",
+  measurementId: "G-32C6SCL167"
+};
+
+const SDK = "https://www.gstatic.com/firebasejs/13.4.0";
+
+/* ─────────────── Baralho: 120 pares ─────────────── */
+const DECK = `
+Filme ruim|Filme bom
+Frio|Quente
+Inútil|Útil
+Subestimado|Superestimado
+Comida sem graça|Comida deliciosa
+Fácil de fazer|Difícil de fazer
+Barato|Caro
+Feio|Bonito
+Chato|Divertido
+Silencioso|Barulhento
+Lento|Rápido
+Seguro|Perigoso
+Saudável|Faz mal à saúde
+Antiquado|Moderno
+Pouco famoso|Muito famoso
+Coisa de criança|Coisa de adulto
+Relaxante|Estressante
+Cheiro ruim|Cheiro bom
+Desconfortável|Confortável
+Mau presente|Ótimo presente
+Informal|Formal
+Comum|Raro
+Frágil|Resistente
+Leve|Pesado
+Pequeno|Gigante
+Macio|Duro
+Doce|Salgado
+Vilão|Herói
+Má ideia|Boa ideia
+Pouco romântico|Muito romântico
+Nada assustador|Assustador
+Fácil de esconder|Impossível de esconder
+Temporário|Para sempre
+Perda de tempo|Tempo bem gasto
+Animal inofensivo|Animal perigoso
+Péssimo pet|Ótimo pet
+Esporte sem graça|Esporte emocionante
+Profissão mal paga|Profissão bem paga
+Trabalho tranquilo|Trabalho estressante
+Dispensável|Essencial
+Brega|Estiloso
+Programa de índio|Passeio dos sonhos
+Destino sem graça|Destino incrível
+Música para dormir|Música para dançar
+Cantor ruim|Cantor excelente
+Série esquecível|Série inesquecível
+Final previsível|Final surpreendente
+Personagem odiado|Personagem amado
+Superpoder inútil|Superpoder incrível
+Arma ruim contra zumbis|Arma ótima contra zumbis
+Péssimo para levar a uma ilha deserta|Perfeito para uma ilha deserta
+Mau primeiro encontro|Ótimo primeiro encontro
+Falta de educação|Boa educação
+Aceitável mentir|Inaceitável mentir
+Hábito nojento|Hábito higiênico
+Pecado leve|Pecado grave
+Fruta ruim|Fruta boa
+Sabor de pizza polêmico|Sabor de pizza unânime
+Café da manhã ruim|Café da manhã perfeito
+Comida de dia comum|Comida de festa
+Bebida de verão|Bebida de inverno
+Não é um sanduíche|É um sanduíche
+Mais fruta|Mais legume
+Tradicional|Inovador
+Natural|Artificial
+Ciência|Magia
+Realidade|Ficção
+Lógico|Emocional
+Introvertido|Extrovertido
+Pessimista|Otimista
+Preguiçoso|Trabalhador
+Egoísta|Generoso
+Sorte|Habilidade
+Arte|Não é arte
+Esporte|Não é esporte
+Normal|Esquisito
+Legal quando você é jovem|Legal em qualquer idade
+Moda passageira|Clássico atemporal
+Invenção ruim|Invenção genial
+Aplicativo inútil|Aplicativo indispensável
+Tecnologia do passado|Tecnologia do futuro
+Bom de fazer sozinho|Bom de fazer em grupo
+Programa de dia|Programa de noite
+Coisa de praia|Coisa de montanha
+Cidade pequena|Cidade grande
+Matéria escolar chata|Matéria escolar legal
+Fácil de aprender|Difícil de aprender
+Talento nato|Se aprende treinando
+Dá preguiça|Dá empolgação
+Pouco nostálgico|Muito nostálgico
+Cor triste|Cor alegre
+Nome de velho|Nome de jovem
+Roupa de ficar em casa|Roupa de gala
+Perfume enjoativo|Perfume elegante
+Móvel dispensável|Móvel indispensável
+Tarefa doméstica suportável|Tarefa doméstica insuportável
+Barulho agradável|Barulho irritante
+Textura nojenta|Textura gostosa de tocar
+Pouco viciante|Muito viciante
+Jogo de azar|Jogo de estratégia
+Brinquedo chato|Brinquedo divertido
+Festa fraca|Festa inesquecível
+Feriado sem graça|Melhor feriado
+Estação ruim|Estação perfeita
+Meio de transporte ruim|Meio de transporte ótimo
+Desculpa esfarrapada|Desculpa convincente
+Mico pequeno|Mico gigantesco
+Problema pequeno|Fim do mundo
+Segredo bobo|Segredo bombástico
+Elogio fraco|Elogio incrível
+Meme sem graça|Meme hilário
+Piada de tio|Piada inteligente
+Pessoa famosa esquecida|Lenda eterna
+Fácil de viver sem|Impossível viver sem
+Merece existir|Deveria ser proibido
+Quanto mais, pior|Quanto mais, melhor
+Melhor quente|Melhor gelado
+Parece barato, mas é caro|Parece caro, mas é barato
+Pouco criativo|Muito criativo
+Coisa de gente rica|Coisa de todo mundo
+`.trim().split("\n").map(l => l.split("|"));
+
+/* ─────────────── Constantes e utilitários ─────────────── */
+const $ = id => document.getElementById(id);
+const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // sem I e O, que confundem
+const BAND = 9;                 // largura (em graus) de cada faixa
+const HALF = BAND * 2.5;        // metade da área pontuada (2-3-4-3-2)
+const CX = 200, CY = 205;
+
+const store = {
+  get(k){ try { return sessionStorage.getItem(k); } catch { return null; } },
+  set(k,v){ try { v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k,v); } catch {} }
+};
+const myId = store.get("sint_id") || Math.random().toString(36).slice(2, 12);
+store.set("sint_id", myId);
+
+const randomTarget = () => Math.round((HALF + Math.random() * (180 - 2 * HALF)) * 10) / 10;
+const pointsFor = (guess, target) => {
+  const d = Math.abs(guess - target);
+  return d <= BAND * .5 ? 4 : d <= BAND * 1.5 ? 3 : d <= HALF ? 2 : 0;
+};
+function cardFor(seed, pos){            // embaralhamento igual nos dois celulares
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const order = DECK.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--){ const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  return DECK[order[pos % order.length]];
+}
+
+/* ─────────────── Desenho da roleta (0° = esquerda, 180° = direita) ─────────────── */
+const polar = (deg, r) => { const a = deg * Math.PI / 180; return [CX - r * Math.cos(a), CY - r * Math.sin(a)]; };
+function svgEl(tag, attrs){
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  return el;
+}
+for (let d = 15; d < 180; d += 15){
+  const [x1,y1] = polar(d, 188), [x2,y2] = polar(d, 178);
+  $("ticks").appendChild(svgEl("line", {x1,y1,x2,y2}));
+}
+function drawZones(target){
+  const g = $("zones");
+  g.replaceChildren();
+  if (target === null) return;
+  [[-2,2],[-1,3],[0,4],[1,3],[2,2]].forEach(([i, pts]) => {
+    const a = target + (i - .5) * BAND, b = a + BAND;
+    const [x1,y1] = polar(a, 190), [x2,y2] = polar(b, 190);
+    g.appendChild(svgEl("path", {d:`M${CX} ${CY} L${x1} ${y1} A190 190 0 0 1 ${x2} ${y2} Z`, fill:`var(--p${pts})`}));
+    const [tx,ty] = polar(a + BAND / 2, 164);
+    const t = svgEl("text", {x:tx, y:ty, class:"zlabel"});
+    t.textContent = pts;
+    g.appendChild(t);
+  });
+}
+const setNeedle = deg => $("needle").setAttribute("transform", `rotate(${deg} ${CX} ${CY})`);
+
+/* ─────────────── Estado ─────────────── */
+let fb = null, db = null;
+let room = null;      // código da sala
+let seat = null;      // "p1" ou "p2"
+let players = {}, game = null, live = null;
+let angle = 90;       // meu ponteiro (quando sou o adivinhador)
+let roundKey = "";    // detecta mudança de rodada
+let connected = true;
+let busy = false;
+let unsubs = [];
+
+const path = p => fb.ref(db, `rooms/${room}${p ? "/" + p : ""}`);
+const iAmPsychic = () => game && game.psychic === seat;
+
+function show(id){ ["lobby","waiting","game"].forEach(s => $(s).hidden = s !== id); }
+function lobbyError(msg){ $("lobbyError").textContent = msg || ""; }
+function lobbyButtons(on){ $("createBtn").disabled = $("joinBtn").disabled = !on; }
+
+/* ─────────────── Lobby ─────────────── */
+async function createRoom(){
+  lobbyError(""); lobbyButtons(false);
+  try {
+    for (let tries = 0; tries < 6; tries++){
+      const code = Array.from({length:4}, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
+      const res = await fb.runTransaction(fb.ref(db, `rooms/${code}`), cur => {
+        if (cur !== null) return;              // código em uso: tenta outro
+        return {
+          createdAt: Date.now(),
+          players: { p1: { id: myId, online: true } },
+          game: { round: 1, psychic: "p1", seed: Math.floor(Math.random() * 1e9), cardPos: 0,
+                  target: randomTarget(), phase: "clue", score: 0 }
+        };
+      }, { applyLocally: false });
+      if (res.committed){ enterRoom(code, "p1"); return; }
+    }
+    lobbyError("Não consegui gerar um código livre. Tente de novo.");
+  } catch (e){ fail(e); }
+  finally { lobbyButtons(true); }
+}
+
+async function joinRoom(code){
+  code = code.trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(code)){ lobbyError("Digite as 4 letras do código."); return; }
+  lobbyError(""); lobbyButtons(false);
+  try {
+    const exists = await fb.get(fb.ref(db, `rooms/${code}/game`));
+    if (!exists.exists()){ lobbyError("Sala não encontrada."); store.set("sint_room", null); return; }
+    let mySeat = null;
+    const res = await fb.runTransaction(fb.ref(db, `rooms/${code}/players`), cur => {
+      if (cur === null) return cur;            // cache vazio: o Firebase repete com o valor real
+      // 1º meu próprio lugar, 2º lugar vago, 3º lugar de quem desconectou
+      mySeat = ["p1","p2"].find(s => cur[s]?.id === myId)
+            || ["p1","p2"].find(s => !cur[s])
+            || ["p1","p2"].find(s => !cur[s].online) || null;
+      if (!mySeat) return;
+      cur[mySeat] = { id: myId, online: true };
+      return cur;
+    }, { applyLocally: false });
+    if (res.committed && mySeat) enterRoom(code, mySeat);
+    else lobbyError("Essa sala já está cheia.");
+  } catch (e){ fail(e); }
+  finally { lobbyButtons(true); }
+}
+
+function fail(e){
+  console.error(e);
+  lobbyError(/permission/i.test(e.message || e)
+    ? "Permissão negada: confira as Regras do Realtime Database."
+    : "Erro de conexão com o Firebase. Confira a internet e o firebaseConfig.");
+}
+
+function enterRoom(code, s){
+  room = code; seat = s; roundKey = ""; game = null; players = {}; live = null;
+  store.set("sint_room", code);
+  const mine = path(`players/${seat}/online`);
+
+  unsubs = [
+    fb.onValue(fb.ref(db, ".info/connected"), snap => {
+      connected = snap.val() === true;
+      if (connected){
+        fb.onDisconnect(mine).set(false)
+          .then(() => { if (room === code && seat === s) return fb.set(mine, true); })
+          .catch(console.error);
+      }
+      render();
+    }),
+    fb.onValue(path("players"), snap => {
+      players = snap.val() || {};
+      if (players[seat] && players[seat].id !== myId){ leave(false); lobbyError("Outro aparelho assumiu seu lugar."); return; }
+      render();
+    }),
+    fb.onValue(path("game"), snap => { game = snap.val(); render(); }),
+    fb.onValue(path("live"), snap => { live = snap.val(); render(); })
+  ];
+}
+
+function leave(release = true){
+  if (!room) return;
+  unsubs.forEach(u => u()); unsubs = [];
+  const mine = path(`players/${seat}/online`);
+  fb.onDisconnect(mine).cancel().catch(() => {});
+  if (release) fb.set(mine, false).catch(() => {});
+  clearTimeout(liveTimer); liveTimer = null;
+  room = seat = game = null;
+  store.set("sint_room", null);
+  $("codeInput").value = "";
+  lobbyError("");
+  show("lobby");
+}
+
+/* ─────────────── Renderização ─────────────── */
+function render(){
+  if (!room || !game) return;
+  if (!players.p1 || !players.p2){ $("waitCode").textContent = room; show("waiting"); return; }
+  show("game");
+
+  const psychic = iAmPsychic();
+  const revealed = game.phase === "revealed";
+  const key = `${game.round}:${game.cardPos}`;
+  if (key !== roundKey){
+    roundKey = key; angle = 90; busy = false;
+    $("clueInput").value = "";
+    $("app").scrollTop = 0;
+  }
+
+  const [left, right] = cardFor(game.seed, game.cardPos);
+  $("leftLabel").textContent = left;
+  $("rightLabel").textContent = right;
+  $("roomLabel").textContent = room;
+  $("roundLabel").textContent = game.round;
+  $("scoreLabel").textContent = game.score;
+
+  const other = players[seat === "p1" ? "p2" : "p1"];
+  const warn = !connected ? "📡 Sem conexão. Reconectando…" : !other.online ? "⚠️ O outro jogador desconectou." : "";
+  $("banner").textContent = warn;
+  $("banner").hidden = !warn;
+
+  $("roleTitle").textContent = psychic ? "🔮 Você é o Psíquico" : "🎯 Você é o Adivinhador";
+  $("roleHint").textContent =
+    revealed ? "Revelado!" :
+    game.phase === "clue"
+      ? (psychic ? "Dê uma dica que aponte para o centro da faixa 4." : "Aguarde a dica do seu parceiro…")
+      : (psychic ? "Seu parceiro está escolhendo. Sem mais dicas!" : "Arraste o ponteiro e confirme.");
+
+  // O adivinhador nem desenha as faixas antes da revelação
+  drawZones(psychic || revealed ? game.target : null);
+  $("dial").classList.toggle("open", psychic || revealed);
+
+  const canDrag = !psychic && game.phase === "guess";
+  $("dial").classList.toggle("draggable", canDrag);
+  if (canDrag){ $("dial").setAttribute("tabindex","0"); $("dial").setAttribute("role","slider");
+    $("dial").setAttribute("aria-valuemin","0"); $("dial").setAttribute("aria-valuemax","180");
+    $("dial").setAttribute("aria-valuenow", Math.round(angle)); }
+  else ["tabindex","role","aria-valuemin","aria-valuemax","aria-valuenow"].forEach(a => $("dial").removeAttribute(a));
+
+  const liveAngle = live && live.round === key ? live.angle : null;
+  if (revealed) setNeedle(game.guess);
+  else if (!psychic) setNeedle(angle);
+  else setNeedle(liveAngle ?? 90);
+  // o psíquico só vê o ponteiro depois de dar a dica
+  $("needle").style.display = psychic && game.phase === "clue" ? "none" : "";
+
+  $("clueBox").hidden = game.phase === "clue";
+  $("clueText").textContent = game.clue || "🗣️ Dica falada ao vivo";
+
+  $("result").hidden = !revealed;
+  if (revealed){
+    const p = game.points;
+    $("resultPoints").textContent = `+${p} ${p === 1 ? "ponto" : "pontos"}`;
+    $("resultText").textContent = p === 4 ? "Na mosca! Sintonia perfeita." : p === 3 ? "Quase lá!" : p === 2 ? "Passou raspando." : "Fora da sintonia.";
+    if ($("result").dataset.key !== key){
+      $("result").dataset.key = key;
+      $("result").classList.remove("pop"); void $("result").offsetWidth; $("result").classList.add("pop");
+      navigator.vibrate?.(p ? [60,40,60] : 150);
+    }
+  }
+
+  $("clueForm").hidden = !(psychic && game.phase === "clue");
+  $("confirmBtn").hidden = !canDrag;
+  $("confirmBtn").disabled = busy;
+  $("nextBtn").hidden = !revealed;
+}
+
+/* ─────────────── Ações do jogo (transações evitam toques duplicados) ─────────────── */
+async function changeGame(mutate){
+  if (!room) return;
+  try {
+    await fb.runTransaction(path("game"), g => {
+      if (g === null) return g;
+      return mutate(g);                        // undefined = cancela
+    }, { applyLocally: false });
+  } catch (e){
+    console.error(e);
+    $("banner").textContent = "Não foi possível salvar. Tente de novo.";
+    $("banner").hidden = false;
+  }
+}
+
+function sendClue(text){
+  const key = roundKey;
+  changeGame(g => {
+    if (g.phase !== "clue" || `${g.round}:${g.cardPos}` !== key) return;
+    return { ...g, phase: "guess", clue: text };
+  });
+  document.activeElement?.blur();
+}
+
+async function confirmGuess(){
+  if (busy) return;
+  busy = true; dragging = false;
+  clearTimeout(liveTimer); liveTimer = null;
+  $("confirmBtn").disabled = true;
+  const key = roundKey, guess = Math.round(angle * 10) / 10;
+  await changeGame(g => {
+    if (g.phase !== "guess" || `${g.round}:${g.cardPos}` !== key) return;
+    const points = pointsFor(guess, g.target);
+    return { ...g, phase: "revealed", guess, points, score: g.score + points };
+  });
+  busy = false; render();
+}
+
+function nextRound(){
+  const key = roundKey;
+  changeGame(g => {
+    if (g.phase !== "revealed" || `${g.round}:${g.cardPos}` !== key) return;
+    return { round: g.round + 1, psychic: g.psychic === "p1" ? "p2" : "p1", seed: g.seed,
+             cardPos: g.cardPos + 1, target: randomTarget(), phase: "clue", score: g.score };
+  });
+}
+
+function skipCard(){
+  const key = roundKey;
+  changeGame(g => {
+    if (g.phase !== "clue" || `${g.round}:${g.cardPos}` !== key) return;
+    return { ...g, cardPos: g.cardPos + 1, target: randomTarget() };
+  });
+}
+
+/* ─────────────── Arrastar o ponteiro (toque, mouse, caneta e teclado) ─────────────── */
+const dial = $("dial");
+let dragging = false, liveTimer = null;
+
+const canMove = () => room && game && game.phase === "guess" && !iAmPsychic() && !busy;
+
+function moveTo(deg){
+  angle = Math.min(180, Math.max(0, deg));
+  setNeedle(angle);
+  dial.setAttribute("aria-valuenow", Math.round(angle));
+  if (!liveTimer) liveTimer = setTimeout(() => {   // ~12 envios por segundo
+    liveTimer = null;
+    if (canMove()) fb.set(path("live"), { round: roundKey, angle: Math.round(angle * 10) / 10 }).catch(console.error);
+  }, 80);
+}
+function moveFromEvent(e){
+  const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(dial.getScreenCTM().inverse());
+  const dx = pt.x - CX, dy = CY - pt.y;
+  // abaixo da base, prende no extremo do lado em que o dedo está
+  moveTo(dy < 0 ? (dx < 0 ? 0 : 180) : 180 - Math.atan2(dy, dx) * 180 / Math.PI);
+}
+dial.addEventListener("pointerdown", e => {
+  if (!canMove()) return;
+  e.preventDefault();
+  dragging = true;
+  dial.setPointerCapture(e.pointerId);
+  moveFromEvent(e);
+});
+dial.addEventListener("pointermove", e => { if (dragging && canMove()) moveFromEvent(e); });
+["pointerup","pointercancel","lostpointercapture"].forEach(t => dial.addEventListener(t, () => dragging = false));
+// Impede o navegador de rolar a página durante o arrasto (reforço para iOS)
+["touchstart","touchmove"].forEach(t => dial.addEventListener(t, e => { if (canMove()) e.preventDefault(); }, { passive:false }));
+dial.addEventListener("keydown", e => {
+  const step = { ArrowLeft:-2, ArrowDown:-2, ArrowRight:2, ArrowUp:2 }[e.key];
+  if (step && canMove()){ e.preventDefault(); moveTo(angle + step); }
+});
+
+/* ─────────────── Botões ─────────────── */
+$("createBtn").onclick = createRoom;
+$("joinBtn").onclick = () => joinRoom($("codeInput").value);
+$("codeInput").addEventListener("input", e => e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ""));
+$("codeInput").addEventListener("keydown", e => { if (e.key === "Enter" && !$("joinBtn").disabled) joinRoom(e.target.value); });
+$("cancelBtn").onclick = () => leave();
+$("leaveBtn").onclick = () => { if (confirm("Sair da sala?")) leave(); };
+$("clueForm").onsubmit = e => {
+  e.preventDefault();
+  const text = $("clueInput").value.trim();
+  if (text) sendClue(text); else $("clueInput").focus();
+};
+$("spokenBtn").onclick = () => sendClue("");
+$("skipBtn").onclick = skipCard;
+$("confirmBtn").onclick = confirmGuess;
+$("nextBtn").onclick = nextRound;
+
+/* ─────────────── Inicialização ─────────────── */
+(async function init(){
+  if (/COLE_|SEU-PROJETO/.test(JSON.stringify(firebaseConfig)) || !firebaseConfig.databaseURL){
+    lobbyError("⚙️ Falta configurar: cole seu firebaseConfig (com databaseURL) no topo do <script> deste arquivo.");
+    return;
+  }
+  try {
+    const [appMod, dbMod] = await Promise.all([
+      import(`${SDK}/firebase-app.js`),
+      import(`${SDK}/firebase-database.js`)
+    ]);
+    fb = dbMod;
+    db = dbMod.getDatabase(appMod.initializeApp(firebaseConfig));
+    lobbyError("");
+    lobbyButtons(true);
+    const saved = store.get("sint_room");      // recarregou a página? volta para a sala
+    if (saved) joinRoom(saved);
+  } catch (e){ fail(e); }
+})();
+</script>
+</body>
+</html>
